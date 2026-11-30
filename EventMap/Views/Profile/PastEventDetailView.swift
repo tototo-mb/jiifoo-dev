@@ -9,13 +9,14 @@ struct PastEventDetailView: View {
     let event: PastEvent
 
     @State private var photoUserIDs: [UUID] = []
+    @State private var myArrivalID: UUID?              // 自分の到着写真があれば自分のID(サムネイルと同じ写真)
     @State private var memberNames: [UUID: String] = [:]
     @State private var isLoading = true
     @State private var viewingUserID: UUID?
     @State private var memoryPaths: [String] = []      // 自分が撮った思い出の写真(古い順)
     @State private var viewingMemoryPath: String?      // 大きく表示している思い出の写真
 
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 4), count: 3)
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 3)
 
     var body: some View {
         List {
@@ -43,7 +44,7 @@ struct PastEventDetailView: View {
                     Text("このイベントで撮影した写真はありません")
                         .foregroundStyle(.secondary)
                 } else {
-                    LazyVGrid(columns: columns, spacing: 4) {
+                    LazyVGrid(columns: columns, spacing: 8) {
                         ForEach(memoryPaths, id: \.self) { path in
                             Button {
                                 viewingMemoryPath = path
@@ -64,52 +65,66 @@ struct PastEventDetailView: View {
             }
 
 
+            // 自分の到着写真(全員)
             Section {
                 if isLoading {
                     HStack { ProgressView(); Text("読み込み中…") }
-                } else if photoUserIDs.isEmpty {
-                    Text(event.isCreator ? "このイベントで撮られた写真はありません" : "このイベントで撮った写真はありません")
-                        .foregroundStyle(.secondary)
-                } else if !event.isCreator, let myPhotoID = photoUserIDs.first {
-                    // 参加者: 自分の写真1枚を大きく表示
-                    StoredPhotoView(path: PhotoStorage.arrivalPath(eventID: event.id, userID: myPhotoID),
+                } else if let myArrivalID {
+                    StoredPhotoView(path: PhotoStorage.arrivalPath(eventID: event.id, userID: myArrivalID),
                                     contentMode: .fit)
                         .frame(maxWidth: .infinity)
                         .frame(height: 320)
                         .listRowInsets(EdgeInsets())
-                        .onTapGesture { viewingUserID = myPhotoID }
+                        .onTapGesture { viewingUserID = myArrivalID }
                 } else {
-                    LazyVGrid(columns: columns, spacing: 4) {
-                        ForEach(photoUserIDs, id: \.self) { userID in
-                            Button {
-                                viewingUserID = userID
-                            } label: {
-                                VStack(spacing: 4) {
-                                    StoredPhotoView(path: PhotoStorage.arrivalPath(eventID: event.id, userID: userID))
-                                        .aspectRatio(1, contentMode: .fit)
-                                        .clipShape(RoundedRectangle(cornerRadius: 6))
-                                    // 主催者には誰の写真かを表示
-                                    if event.isCreator {
+                    Text("到着したときの写真はありません")
+                        .foregroundStyle(.secondary)
+                }
+            } header: {
+                Text("自分の写真")
+            } footer: {
+                Text(event.isCreator
+                     ? "到着したときに撮った写真です"
+                     : "到着したときに撮った写真です。主催者も見ることができます")
+            }
+
+            // 参加者の到着写真(主催者だけ。自分の写真は入れない)
+            if event.isCreator {
+                Section {
+                    if isLoading {
+                        HStack { ProgressView(); Text("読み込み中…") }
+                    } else if photoUserIDs.isEmpty {
+                        Text("参加者の写真はありません")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        LazyVGrid(columns: columns, spacing: 8) {
+                            ForEach(photoUserIDs, id: \.self) { userID in
+                                Button {
+                                    viewingUserID = userID
+                                } label: {
+                                    VStack(spacing: 4) {
+                                        StoredPhotoView(path: PhotoStorage.arrivalPath(eventID: event.id, userID: userID))
+                                            .aspectRatio(1, contentMode: .fit)
+                                            .clipShape(RoundedRectangle(cornerRadius: 6))
                                         Text(memberNames[userID] ?? "参加者")
                                             .font(.caption2)
                                             .lineLimit(1)
                                             .foregroundStyle(.secondary)
                                     }
                                 }
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
                         }
+                        .padding(.vertical, 4)
                     }
-                    .padding(.vertical, 4)
+                } header: {
+                    Text("参加者の写真")
+                } footer: {
+                    Text("参加者が到着したときに撮った写真です")
                 }
-            } header: {
-                Text(event.isCreator ? "参加者の写真" : "自分の写真")
-            } footer: {
-                Text(event.isCreator
-                     ? "参加者が到着したときに撮った写真です"
-                     : "到着したときに撮った写真です。主催者も見ることができます")
             }
         }
+        .contentMargins(.bottom, 72, for: .scrollContent)   // 下に浮かんでいるタブのボタンに隠れないよう、下をあける
         .navigationTitle(event.title)
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
@@ -123,9 +138,14 @@ struct PastEventDetailView: View {
                 StoredPhotoView(path: PhotoStorage.arrivalPath(eventID: event.id, userID: item.id),
                                 contentMode: .fit)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .navigationTitle(event.isCreator ? (memberNames[item.id] ?? "参加者") : "自分の写真")
+                    .navigationTitle(item.id == myArrivalID ? "自分の写真" : (memberNames[item.id] ?? "参加者"))
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
+                        if item.id == myArrivalID {   // 保存できるのは自分の写真だけ
+                            ToolbarItem(placement: .topBarLeading) {
+                                PhotoSaveButton(path: PhotoStorage.arrivalPath(eventID: event.id, userID: item.id))
+                            }
+                        }
                         ToolbarItem(placement: .confirmationAction) {
                             Button("閉じる") { viewingUserID = nil }
                         }
@@ -143,6 +163,9 @@ struct PastEventDetailView: View {
                     .navigationTitle("思い出の写真")
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
+                        ToolbarItem(placement: .topBarLeading) {
+                            PhotoSaveButton(path: item.id)
+                        }
                         ToolbarItem(placement: .confirmationAction) {
                             Button("閉じる") { viewingMemoryPath = nil }
                         }
@@ -159,7 +182,10 @@ struct PastEventDetailView: View {
         memoryPaths = (try? await JiifooAPI.myPhotoPaths(eventId: event.id)) ?? []
         // 見られる写真だけが返ってくる(参加者は自分の分、主催者は全員分)
         let ids = (try? await PhotoStorage.arrivalPhotoUserIDs(eventID: event.id)) ?? []
-        photoUserIDs = ids.sorted { $0.uuidString < $1.uuidString }
+        // 自分の到着写真と、ほかの人の到着写真を分ける(主催者の一覧に自分の写真を混ぜないため)
+        let myID = await JiifooAPI.currentUserID()
+        myArrivalID = ids.first { $0 == myID }
+        photoUserIDs = ids.filter { $0 != myID }.sorted { $0.uuidString < $1.uuidString }
 
         // 主催者には名前も出す(読み込めなければ「参加者」と表示)
         if event.isCreator, let members = try? await JiifooAPI.eventMembers(eventId: event.id) {
