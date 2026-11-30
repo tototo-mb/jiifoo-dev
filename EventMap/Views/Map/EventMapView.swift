@@ -80,18 +80,11 @@
                 }
             }
 
-            // 画面の上に、上から順に「検索バー → 位置情報・カメラの警告 → 到着の知らせ → 読み込み中」を並べる
-            // (集合モード中は、カウントダウンが上に出るので検索バーは隠し、その下から並べる)
+        
             .overlay(alignment: .top) {
                 VStack(spacing: 8) {
                     if !isGatheringShown {
-                        PlaceSearchBar { place in
-                            searchedPlace = place
-                            showFarEvents = true
-                        }
-                        .padding(.horizontal, 16)
-                        EventTypeChips(onOpenFarEvents: { showFarEvents = true })   
-                        // 「全国」と絞り込みのボタン(検索バーのすぐ下)                    
+                        EventTypeChips(onOpenFarEvents: { showFarEvents = true })               
                     }
                     // 位置情報・カメラが使えないときの警告の帯(押すと理由と「設定を開く」)
                     if !permissionWarnings.isEmpty {
@@ -114,6 +107,13 @@
                 .overlay(alignment: .bottom) {
                     arrivalButton
                 }
+                // 会場に向かっている間:「集合場所まで あと ○m」(100m以内に入ったら「到着しました」に替わる)
+                .overlay(alignment: .bottom) {
+                    if arrivalButtonEventID == nil {
+                        approachBadge
+                    }
+                }
+                
                 .animation(.spring, value: arrivalButtonEventID)
 
                 // 到着の記念写真の画面(閉じたら、途中参加型の光を終える)
@@ -447,9 +447,12 @@
         //地図に表示するイベント（読み込んだイベントかつ「マップ上で場所を見る」ボタンを押したイベント）
         private var mapEvents: [Event] {
             //絞り込みに合致して、現在地から800m以内(参加できる範囲)のイベント
+            //参加予定のイベント(自分が主催したものも含む)は、800mより遠くても出す
             //(現在地がまだわからないときは、全部出す)
             let shown = eventStore.filteredEvents.filter { event in
-                locationManager.userLocation == nil || locationManager.isJoinable(event.coordinate)
+                locationManager.userLocation == nil
+                    || eventStore.isJoined(event)
+                    || locationManager.isJoinable(event.coordinate)
             }
             guard let focused = eventStore.focusedEvent,
                 !shown.contains(where: {$0.id == focused.id }) else {
@@ -460,8 +463,10 @@
         
         // 地図を動かせる範囲（現在地から800m）とズームアウトの上限
         private var cameraBounds: MapCameraBounds? {
-            // 「地図で場所を見る」で遠くのイベントを見ているときは制限しない
+            // 「地図で場所を見る」で遠くのイベントを見ているときと、ピンを選んでいるときは制限しない
+            // (範囲の端のピンでも、詳細シートに隠れない位置までカメラをずらせるように)
             guard eventStore.focusedEvent == nil,
+                  selectedEventID == nil,
                 let here = locationManager.userLocation else { return nil }
             let region = MKCoordinateRegion(center: here,
                                             latitudinalMeters: Self.limitRadius * 2,
@@ -684,6 +689,56 @@
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
+
+        // 会場に向かっている間、地図の下に出す「集合場所まで あと 320m」(押すと集合画面を開く)
+        // ・「到着しました」が出る距離(100m)までの残りを出す
+        @ViewBuilder
+        private var approachBadge: some View {
+            if let event = gatheringEvent, event.myStatus != "checked_in",
+               let distance = locationManager.distance(to: event.coordinate) {
+                // 時間厳守型(集合モード中)
+                approachCapsule(label: "集合場所まで",
+                                remaining: distance - GatheringView.checkInRadius) {
+                    openedGathering = event
+                }
+            } else if let event = dropInGuideEvent(at: .now), !eventStore.isCheckedIn(event),
+                      let distance = locationManager.distance(to: event.coordinate) {
+                // 途中参加OK型(開催中)
+                approachCapsule(label: "会場まで",
+                                remaining: distance - EventStore.venueRadius) {
+                    openedDropInGuide = event
+                }
+            }
+        }
+
+        // 「あと ○m」の見た目
+            private func approachCapsule(label: String, remaining: Double, action: @escaping () -> Void) -> some View {
+                Button(action: action) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "figure.walk")
+                            .foregroundStyle(.orange)
+                        Text(label)
+                        Text("あと \(formatDistance(max(remaining, 0)))")
+                            .fontWeight(.bold)
+                            .foregroundStyle(.orange)
+                            .monospacedDigit()
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 12)
+                    .background(.regularMaterial, in: Capsule())
+                    .shadow(radius: 3)
+                }
+                .buttonStyle(.plain)
+                .padding(.bottom, 24)
+                .transition(.opacity)
+                .accessibilityHint("押すと集合画面を開きます")
+            }
+        
 
         // 「到着しました」ボタンを出しているイベントのID(出る・消えるの動きに使う)
         private var arrivalButtonEventID: UUID? {
@@ -936,7 +991,7 @@
                 }
                 // アプリに戻ってきたときは、待たずにすぐ1回読み直す
                 .onChange(of: scenePhase) { oldPhase, newPhase in
-                    if oldPhase == .background && newPhase == .active {
+                    if oldPhase != .active && newPhase == .active {   // 裏から戻るときは inactive を通るため
                         Task { await eventStore.reload() }
                     }
                 }
