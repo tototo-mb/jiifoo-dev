@@ -15,8 +15,8 @@ final class EventStore {
 
     @ObservationIgnored private var isInVenue: [Event.ID: Bool] = [:] //途中参加OK型の会場の中にいるか(出入りの通知用)
     var arrivalEffectEvent: Event? //会場に初めて着いたときの演出を出しているイベント
-
     var isLoading = false
+    var hasLoaded = false                     // 一度でも読み込みを終えたか(0件の案内を出すため)
     var message: String?                      // 画面に出すお知らせ・エラー
     var focusedEvent: Event?
     var filter = EventFilter()                // 地図の絞り込み条件
@@ -53,7 +53,7 @@ final class EventStore {
         lastLoadedCenter = location
 
         isLoading = true
-        defer { isLoading = false }
+        defer { isLoading = false; hasLoaded = true }
         do {
             myUserID = await JiifooAPI.currentUserID()
             async let pins = JiifooAPI.nearbyEvents(latitude: center.latitude, longitude: center.longitude)

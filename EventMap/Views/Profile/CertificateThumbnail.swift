@@ -49,12 +49,14 @@ struct CertificateThumbnail: View {
     var body: some View {
         CertificateTile(stamp: ParticipationStamp(event: event), photo: photo)
             .task(id: event.id) {
-                let key = event.id.uuidString as NSString
+                // 誰の写真かも目印に入れる(同じ端末でアカウントを切り替えたとき、前の人の写真を出さないため)
+                guard let userID = await JiifooAPI.currentUserID() else { return }
+                let key = "\(userID.uuidString)-\(event.id.uuidString)" as NSString
                 if let cached = Self.cache.object(forKey: key) {
                     photo = cached
                     return
                 }
-                guard let userID = await JiifooAPI.currentUserID() else { return }
+
                 // 写真がないイベントは読み込みに失敗するので、nil のまま(スタンプを出す)
                 guard let image = try? await PhotoStorage.downloadImage(
                     path: PhotoStorage.arrivalPath(eventID: event.id, userID: userID)) else { return }

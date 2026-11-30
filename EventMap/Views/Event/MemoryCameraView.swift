@@ -41,12 +41,12 @@ struct MemoryCameraView: View {
         isInVenue && now < event.photoUntil
     }
     
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 4), count: 3)
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 3)
     
     var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVGrid(columns: columns, spacing: 4) {
+                LazyVGrid(columns: columns, spacing: 8) {
                     ForEach(paths, id: \.self) { path in
                         Button {
                             selectedPath = path

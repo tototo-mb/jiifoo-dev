@@ -4,5 +4,8 @@
 <dict>
 	<key>NSCameraUsageDescription</key>
 	<string>集合場所での写真撮影に使います</string>
+	
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>撮影した写真を、写真アプリに保存するために使います</string>
 </dict>
 </plist>
